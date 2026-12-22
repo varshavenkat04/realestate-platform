@@ -1,8 +1,7 @@
 import type { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { registerUser } from "../services/auth.service.js";
-
+import { registerUser, loginUser } from "../services/auth.service.js";
 const registerSchema = z.object({
   name: z.string().trim().min(2),
   email: z.email(),
@@ -25,4 +24,22 @@ export async function register(req: Request, res: Response) {
     }
     throw err;
   }
+}
+const loginSchema = z.object({ email: z.email(), password: z.string().min(1) });
+
+export async function login(req: Request, res: Response) {
+  const result = loginSchema.safeParse(req.body);
+  if (!result.success) return res.status(400).json({ errors: result.error.issues });
+
+  const tokens = await loginUser(result.data.email.toLowerCase(), result.data.password);
+  if (!tokens) return res.status(401).json({ message: "Invalid email or password" });
+
+  res.cookie("refreshToken", tokens.refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/api/auth",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+  return res.json({ accessToken: tokens.accessToken });
 }
